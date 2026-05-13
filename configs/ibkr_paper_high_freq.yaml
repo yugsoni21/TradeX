@@ -1,0 +1,53 @@
+# High-frequency IBKR paper - more trades for learning
+# Use: make paper-ibkr-hf
+
+mode: paper
+broker: ibkr
+
+schedule:
+  interval_minutes: 1
+  timezone: America/Toronto
+  market_hours_only: false
+  pre_market: true
+  post_market: true
+
+symbols_file: data/symbols_broad.txt
+
+strategy:
+  name: simple_momentum
+  params:
+    lookback_short: 3
+    lookback_long: 10
+    momentum_threshold: 0.003
+    momentum_threshold_crypto: 0.0015
+    rsi_overbought: 80
+    rsi_oversold: 20
+    close_threshold: 0.0015
+
+fill_model:
+  market_slippage_atr_fraction: 0.10
+  spread_fraction: 0.3
+  commission_per_share: 0.0005
+
+risk:
+  max_position_pct: 0.12
+  max_total_exposure_pct: 0.65
+  max_positions: 25
+  max_daily_loss_pct: 0.03
+  max_daily_loss_abs: 600
+  cooldown_after_losses: 1
+  vol_spike_multiplier: 1.5
+  max_spread_bps: 80
+  max_drawdown_pct: 0.12
+  use_atr_sizing: true
+
+data:
+  provider: yahoo             # Yahoo avoids Polygon rate limits
+  lookback_days: 7
+  interval: 15m
+  symbols_per_tick: 80
+
+ibkr:
+  host: 127.0.0.1
+  port: 7497
+  client_id: 1

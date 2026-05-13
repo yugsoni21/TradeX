@@ -1,0 +1,51 @@
+# Small capital simulation - $200 starting, conservative, learns from mistakes
+# Run: make paper-sim-small
+# Delete output/paper_state.json to reset and start fresh
+mode: paper
+broker: alpaca
+use_broker_api: false
+initial_cash: 200
+
+schedule:
+  interval_minutes: 5
+  timezone: America/New_York
+  market_hours_only: true
+  pre_market: true
+  post_market: true
+
+symbols_file: data/symbols_broad.txt
+
+strategy:
+  name: adaptive_momentum
+  params:
+    lookback_short: 4
+    lookback_long: 12
+    momentum_threshold: 0.012
+    momentum_threshold_crypto: 0.008
+    rsi_overbought: 72
+    rsi_oversold: 28
+    close_threshold: 0.004
+    take_profit_pct: 0.02
+
+fill_model:
+  market_slippage_atr_fraction: 0.10
+  spread_fraction: 0.3
+  commission_per_share: 0.0005
+
+risk:
+  max_position_pct: 0.50
+  max_total_exposure_pct: 0.95
+  max_positions: 5
+  max_daily_loss_pct: 0.10
+  max_daily_loss_abs: 100
+  cooldown_after_losses: 2
+  vol_spike_multiplier: 1.5
+  max_spread_bps: 80
+  max_drawdown_pct: 0.15
+  use_atr_sizing: true
+
+data:
+  provider: yahoo
+  lookback_days: 10
+  interval: 15m
+  symbols_per_tick: 40

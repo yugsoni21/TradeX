@@ -1,0 +1,58 @@
+# IBKR paper trading - small capital ($500)
+# Run: make paper-ibkr-small
+# TWS: Disable "Read-Only API" (Edit > Global Configuration > API > Settings)
+mode: paper
+broker: ibkr
+
+schedule:
+  interval_minutes: 3
+  timezone: America/Toronto
+  market_hours_only: false
+  pre_market: true
+  post_market: true
+
+# Symbols tuned for small capital - affordable names, more shares per trade
+symbols_file: data/symbols_small_cap.txt
+
+strategy:
+  name: adaptive_momentum
+  params:
+    lookback_short: 4
+    lookback_long: 10
+    momentum_threshold: 0.006
+    momentum_threshold_crypto: 0.004
+    rsi_overbought: 74
+    rsi_oversold: 26
+    close_threshold: 0.003
+    take_profit_pct: 0.022
+
+fill_model:
+  market_slippage_atr_fraction: 0.08
+  spread_fraction: 0.25
+  commission_per_share: 0.0005
+
+risk:
+  max_position_pct: 0.30
+  max_total_exposure_pct: 0.85
+  max_positions: 4
+  max_daily_loss_pct: 0.06
+  max_daily_loss_abs: 40
+  cooldown_after_losses: 1
+  vol_spike_multiplier: 1.2
+  max_spread_bps: 120
+  max_drawdown_pct: 0.10
+  use_atr_sizing: true
+
+data:
+  provider: yahoo
+  lookback_days: 8
+  interval: 15m
+  symbols_per_tick: 12
+  filter_by_open_markets: true
+
+initial_cash: 500
+
+ibkr:
+  host: 127.0.0.1
+  port: 7497
+  client_id: 1

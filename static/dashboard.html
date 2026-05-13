@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Command Center | Trading System</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg: #050508; --card: #0c0c12; --border: #1e1e2e; --text: #f0f0f5; --muted: #6b6b80; --accent: #00e5a0; --danger: #ff3b5c; --warn: #ffb020; --info: #5c7cfa; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Outfit', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; padding: 24px; line-height: 1.5; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    .card-title { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px; }
+    .stat { font-size: 1.5rem; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
+    .positive { color: var(--accent); }
+    .negative { color: var(--danger); }
+    header { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+    .status-pill { padding: 8px 16px; border-radius: 24px; font-size: 0.85rem; border: 1px solid var(--border); }
+    .status-pill.ok { background: rgba(0,229,160,0.1); border-color: var(--accent); color: var(--accent); }
+    .status-pill.halt { background: rgba(255,59,92,0.1); border-color: var(--danger); color: var(--danger); }
+    .status-pill.stopped { color: var(--muted); }
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+    .table-wrap { max-height: 280px; overflow: auto; border-radius: 8px; border: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 500; font-size: 0.7rem; text-transform: uppercase; position: sticky; top: 0; background: var(--card); }
+    tr:hover { background: rgba(255,255,255,0.02); }
+    .empty { color: var(--muted); padding: 24px; text-align: center; }
+    .news-item { padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+    .news-title { margin-bottom: 4px; }
+    .news-meta { font-size: 0.75rem; color: var(--muted); }
+    .kill-btn { padding: 10px 20px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-family: inherit; }
+    .kill-btn.halt { background: var(--danger); color: white; }
+    .kill-btn.resume { background: var(--accent); color: var(--bg); }
+    select { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 6px 12px; border-radius: 6px; }
+    a { color: var(--info); text-decoration: none; font-size: 0.8rem; }
+    .chart-container { height: 240px; margin-top: 12px; }
+    .cat-input { background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 8px 12px; border-radius: 6px; font-family: inherit; font-size: 0.85rem; width: 100%; max-width: 280px; }
+    .cat-btn { padding: 6px 12px; border-radius: 6px; font-size: 0.75rem; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; font-family: inherit; margin-right: 6px; }
+    .cat-btn.danger { border-color: var(--danger); color: var(--danger); }
+    .cat-btn.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 style="font-size:1.5rem">Command Center</h1>
+    <span class="status-pill stopped" id="statusPill"><span id="statusText">Connecting...</span></span>
+    <span style="color:var(--muted);font-size:0.85rem" id="lastTick">Last tick: --</span>
+    <span style="color:var(--muted);font-size:0.85rem" id="datahubStatus">Data: --</span>
+    <label style="color:var(--muted)">Refresh <select id="refreshInterval"><option value="3">3s</option><option value="5" selected>5s</option><option value="10">10s</option><option value="30">30s</option></select></label>
+    <button class="kill-btn halt" id="killBtn">Halt Trading</button>
+    <a href="/api/datahub/debug" target="_blank">Debug</a>
+  </header>
+
+  <div id="paperMismatchBanner" style="display:none;background:rgba(255,184,0,0.15);border:1px solid #ffb800;border-radius:8px;padding:12px 16px;margin-bottom:20px;font-size:0.9rem"></div>
+  <div class="grid">
+    <div class="card"><div class="card-title">Your Capital</div><div class="stat" id="invested">--</div><div style="font-size:0.7rem;color:var(--muted)" id="investedSub">Trading capital</div></div>
+    <div class="card"><div class="card-title">Account (IBKR)</div><div class="stat" id="equity">--</div><div style="font-size:0.7rem;color:var(--muted)" id="equitySub"></div></div>
+    <div class="card"><div class="card-title">P&L</div><div class="stat" id="pnl">--</div><div style="font-size:0.75rem;color:var(--muted)" id="pnlSub">--</div></div>
+    <div class="card"><div class="card-title">Return %</div><div class="stat" id="returnPct">--</div></div>
+    <div class="card"><div class="card-title">Positions</div><div class="stat" id="posCount">0</div></div>
+    <div class="card"><div class="card-title">Win Rate</div><div class="stat" id="winRate">--</div><div style="font-size:0.75rem;color:var(--muted)" id="tradesSub">--</div></div>
+    <div class="card"><div class="card-title">Profit Factor</div><div class="stat" id="profitFactor">--</div></div>
+    <div class="card"><div class="card-title">Max Drawdown</div><div class="stat" id="maxDd">--</div></div>
+    <div class="card"><div class="card-title">Sharpe</div><div class="stat" id="sharpe">--</div></div>
+  </div>
+
+  <div class="card" style="margin-bottom:24px">
+    <div class="card-title">Full Statistics</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;font-size:0.9rem">
+      <div><span style="color:var(--muted)">Best trade:</span> <span id="bestTrade">--</span></div>
+      <div><span style="color:var(--muted)">Worst trade:</span> <span id="worstTrade">--</span></div>
+      <div><span style="color:var(--muted)">Avg win:</span> <span id="avgWin">--</span></div>
+      <div><span style="color:var(--muted)">Avg loss:</span> <span id="avgLoss">--</span></div>
+      <div><span style="color:var(--muted)">Closed trades:</span> <span id="totalTrades">--</span></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:24px">
+    <div class="card-title">Equity Curve</div>
+    <div class="chart-container"><canvas id="equityChart"></canvas></div>
+  </div>
+
+  <div class="two-col" style="margin-bottom:24px">
+    <div class="card"><div class="card-title">Config</div><div style="font-size:0.85rem"><div><span style="color:var(--muted)">Mode:</span> <span id="cfgMode">--</span></div><div><span style="color:var(--muted)">Strategy:</span> <span id="cfgStrategy">--</span></div><div><span style="color:var(--muted)">Data:</span> <span id="cfgData">--</span></div><div id="cfgCapital"></div></div></div>
+    <div class="card"><div class="card-title">Sample Quotes</div><div id="quotesList">--</div></div>
+  </div>
+
+  <div class="two-col" style="margin-bottom:24px">
+    <div class="card"><div class="card-title">Positions</div><div class="table-wrap"><table><thead><tr><th>Symbol</th><th>Side</th><th>Qty</th><th>Entry</th><th>P&L</th></tr></thead><tbody id="posTable"></tbody></table></div></div>
+    <div class="card"><div class="card-title">Open Orders</div><div class="table-wrap"><table><thead><tr><th>Symbol</th><th>Side</th><th>Qty</th><th>Status</th></tr></thead><tbody id="ordersTable"></tbody></table></div></div>
+  </div>
+
+  <div class="two-col" style="margin-bottom:24px">
+    <div class="card"><div class="card-title">Recent Trades</div><div class="table-wrap"><table><thead><tr><th>Symbol</th><th>Dir</th><th>Entry</th><th>Exit</th><th>P&L</th></tr></thead><tbody id="tradesTable"></tbody></table></div></div>
+    <div class="card"><div class="card-title">Last Tick Activity</div><div id="activityLog" style="max-height:200px;overflow-y:auto"></div></div>
+  </div>
+
+  <div class="card" style="margin-bottom:24px">
+    <div class="card-title">Daily Silver Outlook (SLV)</div>
+    <div id="silverOutlook" style="font-size:0.95rem;line-height:1.6">
+      <span style="color:var(--muted)">Loading prediction...</span>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:24px">
+    <div class="card-title">Predictions – Direction &amp; Targets</div>
+    <div class="table-wrap"><table><thead><tr><th>Symbol</th><th>Price</th><th>Direction</th><th>Target</th><th>Support</th><th>Resistance</th><th>Momentum 5d</th></tr></thead><tbody id="predictionsTable"></tbody></table></div>
+    <div style="font-size:0.7rem;color:var(--muted);margin-top:8px">Based on recent momentum and support/resistance. Not financial advice.</div>
+  </div>
+
+  <div class="card" id="categoriesCard" style="margin-bottom:24px">
+    <div class="card-title">Categories</div>
+    <p style="font-size:0.8rem;color:var(--muted);margin-bottom:12px">Organize how you think about markets (stored in <code>output/dashboard_categories.json</code>). Add, edit, or remove rows below.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;align-items:flex-end">
+      <div><div style="font-size:0.65rem;color:var(--muted);margin-bottom:4px">Name</div><input class="cat-input" id="catNewName" type="text" placeholder="e.g. Commodities" maxlength="120"/></div>
+      <div style="flex:1;min-width:200px"><div style="font-size:0.65rem;color:var(--muted);margin-bottom:4px">Description</div><input class="cat-input" id="catNewDesc" type="text" placeholder="Optional" maxlength="500" style="max-width:none"/></div>
+      <button type="button" class="kill-btn resume" id="catAddBtn">Add category</button>
+    </div>
+    <div class="table-wrap" style="max-height:320px"><table><thead><tr><th>Name</th><th>Description</th><th style="width:1%">Actions</th></tr></thead><tbody id="categoriesTable"></tbody></table></div>
+  </div>
+
+  <div class="card"><div class="card-title">News Feed</div><div id="newsList"></div></div>
+
+  <script>
+    const BASE = window.location.origin;
+    let equityHistory = [], chart = null, refreshTimer = null, sse = null;
+    const DEMO = new URLSearchParams(window.location.search).get('demo') === '1';
+
+    function esc(s){ const d=document.createElement('div'); d.textContent=s==null?'':String(s); return d.innerHTML; }
+    function escAttr(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;'); }
+    let catEditId = null;
+    let lastCatRes = {};
+    function renderCategories(catRes){
+      lastCatRes = catRes || {};
+      const cats = lastCatRes.categories || [];
+      if(catEditId && !cats.some(c=>c.id===catEditId)) catEditId = null;
+      const tbody = document.getElementById('categoriesTable');
+      if(!tbody) return;
+      if(lastCatRes._err){ tbody.innerHTML = '<tr><td colspan="3" class="empty">'+esc(lastCatRes._err)+'</td></tr>'; return; }
+      tbody.innerHTML = cats.length ? cats.map(c=>{
+        if(catEditId===c.id){
+          return '<tr data-id="'+escAttr(c.id)+'"><td><input class="cat-input ce-name" type="text" value="'+escAttr(c.name)+'"/></td><td><input class="cat-input ce-desc" type="text" value="'+escAttr(c.description||'')+'" style="max-width:none"/></td><td style="white-space:nowrap"><button type="button" class="cat-btn primary cat-save">Save</button><button type="button" class="cat-btn cat-cancel">Cancel</button></td></tr>';
+        }
+        return '<tr data-id="'+escAttr(c.id)+'"><td><strong>'+esc(c.name)+'</strong></td><td style="color:var(--muted);word-break:break-word">'+esc(c.description||'')+'</td><td style="white-space:nowrap"><button type="button" class="cat-btn cat-edit">Edit</button><button type="button" class="cat-btn danger cat-del">Delete</button></td></tr>';
+      }).join('') : '<tr><td colspan="3" class="empty">No categories yet — add one above.</td></tr>';
+    }
+    async function reloadCategories(){
+      const r = await fetchApi('/api/categories');
+      renderCategories(r);
+    }
+    function fmt(num,o){ if(num==null||(typeof num==='number'&&isNaN(num))) return '--'; if(o&&o.currency) return '$'+Number(num).toLocaleString(undefined,{minimumFractionDigits:2}); if(o&&o.pct) return (Number(num)*100).toFixed(1)+'%'; return Number(num).toFixed(o&&o.fixed!=null?o.fixed:2); }
+
+    async function fetchApi(path){ try{ const r=await fetch(BASE+path); return await r.json(); }catch(e){ return {_err:e.message}; } }
+
+    function connectSSE(){ if(sse) return; sse=new EventSource(BASE+'/api/sse'); sse.onopen=()=>document.getElementById('datahubStatus').textContent='Data: live'; sse.onerror=()=>{ document.getElementById('datahubStatus').textContent='Data: poll'; sse=null; }; sse.onmessage=e=>{ try{ const d=JSON.parse(e.data); if(d.payload&&(d.payload.quotes||d.payload.items)) refresh(); }catch(_){} }; }
+
+    function demoPayload(){
+      const nowIso = new Date().toISOString();
+      const init = 500;
+      const eq = 542.35;
+      return {
+        account: {
+          equity: eq,
+          cash: 132.11,
+          buying_power: 132.11,
+          cash_by_ccy: { CAD: 132.11 },
+          netliq_by_ccy: { CAD: eq },
+          status: 'ACTIVE',
+          source: 'demo',
+          initial_equity: init,
+          is_paper: true,
+        },
+        positions: {
+          source: 'demo',
+          equity: eq,
+          initial_equity: init,
+          positions: [
+            { symbol: 'SLV', quantity: 4, side: 'long', avg_entry_price: 24.80, market_value: 102.12, unrealized_pl: 2.92 },
+            { symbol: 'PLTR', quantity: 3, side: 'long', avg_entry_price: 22.10, market_value: 69.60, unrealized_pl: 3.30 },
+          ],
+        },
+        pnl: {
+          total_pnl: eq - init,
+          unrealized_pnl: eq - init,
+          trades_count: 7,
+          wins: 4,
+          losses: 3,
+          win_rate: 57.1,
+          recent: [
+            { symbol: 'SLV', direction: 'long', side: 'buy', entry_price: 24.80, exit_price: 25.40, quantity: 4, pnl: 2.40, pnl_pct: 2.42, exit_reason: 'take_profit', closed_at: nowIso },
+            { symbol: 'F', direction: 'long', side: 'buy', entry_price: 12.10, exit_price: 12.25, quantity: 8, pnl: 1.20, pnl_pct: 1.24, exit_reason: 'signal', closed_at: nowIso },
+          ],
+          source: 'paper_state',
+          initial_equity: init,
+        },
+        status: { halted: false, process_running: true, last_tick: nowIso, status: 'active' },
+        orders: { orders: [{ id: 'demo-1', symbol: 'XLF', side: 'buy', qty: 2, status: 'pending' }] },
+        activity: { last_tick: nowIso, equity: eq, positions_count: 2, signals_count: 1, trades_count: 7, activity: [{ type: 'info', msg: 'DEMO MODE: simulated data' }] },
+        config: { mode: 'paper', broker: 'ibkr', strategy: 'adaptive_momentum', data_provider: 'yahoo', data_interval: '15m', interval_minutes: 3, initial_cash: init },
+        equityHist: { history: Array.from({length: 40}).map((_,i)=>({ t: new Date(Date.now()-(39-i)*60*1000).toISOString().slice(0,19), v: 500 + Math.sin(i/4)*6 + i*0.9 })) },
+        stats: { invested: init, equity: eq, return_pct: ((eq-init)/init*100), max_drawdown_pct: 1.8, sharpe_ratio: 1.42, profit_factor: 1.31, best_trade: 6.2, worst_trade: -3.1, avg_win: 2.4, avg_loss: -1.8, total_trades: 7 },
+        news: { items: [{ title: 'DEMO: Markets mixed as investors await data', source_name: 'DemoWire', published_at: nowIso }] },
+        quotes: { quotes: [{ symbol:'SPY', price: 562.21, change_pct: 0.78 }, { symbol:'AAPL', price: 256.15, change_pct: 0.10 }, { symbol:'NVDA', price: 174.04, change_pct: -0.32 }] },
+        predictions: { predictions: [], silver_daily: { price: 25.53, direction: 'bullish', target_approx: 26.10, support_approx: 25.00, resistance_approx: 26.40, momentum_5d_pct: 1.2, note: 'DEMO outlook' } },
+      };
+    }
+
+    async function refresh(){
+      var account, positions, pnl, status, orders, activity, config, equityHist, stats, news, quotes, predictions, catRes;
+      if(DEMO){
+        const d = demoPayload();
+        document.getElementById('datahubStatus').textContent='Data: demo';
+        const demoBanner=document.getElementById('paperMismatchBanner');
+        if(demoBanner){
+          demoBanner.style.display='block';
+          demoBanner.style.background='rgba(92,124,250,0.15)';
+          demoBanner.style.borderColor='var(--info)';
+          demoBanner.innerHTML='<strong>DEMO MODE:</strong> This dashboard is showing simulated data for recording. Add/remove <code>?demo=1</code> in the URL to toggle.';
+        }
+        account=d.account; positions=d.positions; pnl=d.pnl; status=d.status; orders=d.orders; activity=d.activity; config=d.config; equityHist=d.equityHist; stats=d.stats; news=d.news; quotes=d.quotes; predictions=d.predictions;
+        catRes = await fetchApi('/api/categories');
+      }else{
+      document.getElementById('lastTick').textContent='Updated '+new Date().toLocaleTimeString();
+      [account,positions,pnl,status,orders,activity,config,equityHist,stats,news,quotes,predictions,catRes]=await Promise.all([
+        fetchApi('/account'),fetchApi('/positions'),fetchApi('/pnl'),fetchApi('/status'),fetchApi('/orders'),
+        fetchApi('/activity'),fetchApi('/config'),fetchApi('/equity_history'),fetchApi('/stats'),
+        fetchApi('/api/news?limit=8'),fetchApi('/api/quotes?symbols=SPY,AAPL,NVDA'),
+        fetchApi('/api/predictions?symbols=SLV,GLD,USO,DBA,SPY,QQQ,AAPL,NVDA,TSLA'),
+        fetchApi('/api/categories')
+      ]);
+      }
+
+      const halted=!!(status&&status.halted), running=!!(status&&status.process_running);
+      const isPaper=!!(account&&account.source==='paper_state')||!!(positions&&positions.source==='paper_state');
+      const isIBKR=!!(account&&account.source==='ibkr')||!!(positions&&positions.source==='ibkr')||DEMO;
+      const modeSuffix=halted?'':(isIBKR?' • IBKR':isPaper?' • Simulation':'');
+      const pill=document.getElementById('statusPill'); pill.className='status-pill '+(halted?'halt':running?'ok':'stopped');
+      document.getElementById('statusText').textContent=(halted?'Halted':running?'Running':'Stopped')+modeSuffix;
+      document.getElementById('lastTick').textContent=(status&&status.last_tick)?'Last tick: '+new Date(status.last_tick).toLocaleString():'Last tick: --';
+      const eq=(positions&&positions.equity!=null&&positions.equity>0)?positions.equity:(account&&account.equity!=null&&account.equity>0)?account.equity:(activity&&activity.equity!=null&&activity.equity>0)?activity.equity:0;
+      document.getElementById('equity').textContent=fmt(eq,{currency:1});
+      const initEq=(account&&account.initial_equity!=null)||(positions&&positions.initial_equity!=null);
+      const initFromAccount=initEq?(account&&account.initial_equity!=null?account.initial_equity:positions.initial_equity):null;
+      const initVal=initFromAccount!=null?initFromAccount:(config&&config.initial_cash&&config.initial_cash<10000?config.initial_cash:100000);
+      const paperMismatch=isIBKR&&initVal<5000&&eq>initVal*5;
+      document.getElementById('equitySub').textContent=isIBKR?'From IBKR':isPaper?'Simulation | Init $'+Number(initVal).toLocaleString(undefined,{maximumFractionDigits:0}):'';
+      const banner=document.getElementById('paperMismatchBanner');
+      if(banner && !DEMO){
+        if(paperMismatch){
+          const cadCash=account&&account.cash_by_ccy?account.cash_by_ccy.CAD:null;
+          const usdCash=account&&account.cash_by_ccy?account.cash_by_ccy.USD:null;
+          const cadNliq=account&&account.netliq_by_ccy?account.netliq_by_ccy.CAD:null;
+          const usdNliq=account&&account.netliq_by_ccy?account.netliq_by_ccy.USD:null;
+          banner.style.display='block';
+          banner.innerHTML='<strong>IBKR paper details:</strong> NetLiq CAD '+(cadNliq!=null?('$'+Number(cadNliq).toLocaleString()):'--')+', USD '+(usdNliq!=null?('$'+Number(usdNliq).toLocaleString()):'--')+' | Cash CAD '+(cadCash!=null?('$'+Number(cadCash).toLocaleString()):'--')+', USD '+(usdCash!=null?('$'+Number(usdCash).toLocaleString()):'--')+'. If you want everything to be $'+Number(initVal).toLocaleString()+', reset paper in TWS: Account → Paper Trading → Reset.';
+        }else{ banner.style.display='none'; }
+      }
+      const bp=(account&&account.buying_power!=null)?account.buying_power:(activity&&activity.equity!=null)?activity.equity:0;
+      const bpEl=document.getElementById('buyingPower'); if(bpEl) bpEl.textContent=fmt(bp,{currency:1});
+      let totalPnl=(pnl&&!pnl._err&&pnl.total_pnl!=null)?pnl.total_pnl:(account&&account.unrealized_pnl!=null)?account.unrealized_pnl:(positions&&positions.unrealized_pl!=null)?positions.unrealized_pl:(eq&&initVal?eq-initVal:0);
+      if(paperMismatch){ totalPnl=null; }
+      const pnlEl=document.getElementById('pnl'); pnlEl.textContent=totalPnl!==null&&totalPnl!==undefined?(totalPnl>=0?'+':'')+fmt(totalPnl,{currency:1}):'--'; pnlEl.className='stat '+(totalPnl>0?'positive':totalPnl<0?'negative':'');
+      const initPnl=(pnl&&pnl.initial_equity!=null)?pnl.initial_equity:initVal;
+      document.getElementById('pnlSub').textContent=paperMismatch?'Reset account to track':(pnl&&!pnl._err)?(pnl.source==='paper_state'?'Unrealized vs $'+Number(initPnl).toLocaleString(undefined,{maximumFractionDigits:0}):(pnl.wins||0)+'W / '+(pnl.losses||0)+'L'):'--';
+
+      const posList=(positions&&positions.positions)||[];
+      document.getElementById('posCount').textContent=posList.length;
+      const hasClosed=(pnl&&((pnl.wins||0)+(pnl.losses||0))>0);
+      document.getElementById('winRate').textContent=hasClosed?(pnl.win_rate!=null?fmt(pnl.win_rate)+'%':'--'):'--';
+      const wrSub=document.getElementById('tradesSub');
+      if(wrSub) wrSub.textContent=hasClosed?((pnl.wins||0)+'W / '+(pnl.losses||0)+'L'):(pnl&&pnl.trades_count)?pnl.trades_count+' orders – close positions to see win rate':'';
+      document.getElementById('invested').textContent=fmt((stats&&stats.invested)||initVal,{currency:1});
+      const invSub=document.getElementById('investedSub'); if(invSub) invSub.textContent=isIBKR?((config&&config.initial_cash)?'From config':'Account value'):'Starting capital';
+      document.getElementById('profitFactor').textContent=(stats&&stats.profit_factor!=null)?fmt(stats.profit_factor):'--';
+      let retPct=(stats&&stats.return_pct!=null)?stats.return_pct:((initVal&&initVal>0&&eq)?((eq-initVal)/initVal*100):null);
+      if(paperMismatch){ retPct=null; }
+      const retEl=document.getElementById('returnPct');
+      if(retEl){ retEl.textContent=retPct!=null?((retPct>=0?'+':'')+fmt(retPct)+'%'):'--'; retEl.className='stat '+(retPct>0?'positive':retPct<0?'negative':''); }
+      document.getElementById('maxDd').textContent=(stats&&stats.max_drawdown_pct!=null)?fmt(stats.max_drawdown_pct)+'%':'--';
+      document.getElementById('sharpe').textContent=(stats&&stats.sharpe_ratio!=null)?fmt(stats.sharpe_ratio):'--';
+      document.getElementById('bestTrade').textContent=(stats&&stats.best_trade!=null)?fmt(stats.best_trade,{currency:1}):'--';
+      document.getElementById('worstTrade').textContent=(stats&&stats.worst_trade!=null)?fmt(stats.worst_trade,{currency:1}):'--';
+      document.getElementById('avgWin').textContent=(stats&&stats.avg_win!=null)?fmt(stats.avg_win,{currency:1}):'--';
+      document.getElementById('avgLoss').textContent=(stats&&stats.avg_loss!=null)?fmt(stats.avg_loss,{currency:1}):'--';
+      document.getElementById('totalTrades').textContent=(stats&&stats.total_trades!=null)?stats.total_trades:'--';
+
+      ['killBtn'].forEach(id=>{ const b=document.getElementById(id); if(b){ b.textContent=halted?'Resume':'Halt'; b.className='kill-btn '+(halted?'resume':'halt'); } });
+
+      document.getElementById('posTable').innerHTML=posList.length?posList.map(p=>'<tr><td><strong>'+esc(p.symbol)+'</strong></td><td>'+esc(p.side)+'</td><td>'+fmt(p.quantity)+'</td><td>'+fmt(p.avg_entry_price,{currency:1})+'</td><td class="'+((p.unrealized_pl||0)>=0?'positive':'negative')+'">'+fmt(p.unrealized_pl,{currency:1})+'</td></tr>').join(''):'<tr><td colspan="5" class="empty">No positions</td></tr>';
+      const orderList=(orders&&orders.orders)||[];
+      document.getElementById('ordersTable').innerHTML=orderList.length?orderList.map(o=>'<tr><td>'+esc(o.symbol)+'</td><td>'+esc(o.side)+'</td><td>'+fmt(o.qty)+'</td><td>'+esc(o.status)+'</td></tr>').join(''):'<tr><td colspan="4" class="empty">No open orders</td></tr>';
+
+      const recent=(pnl&&pnl.recent)||[];
+      document.getElementById('tradesTable').innerHTML=recent.length?recent.map(t=>{const pnlVal=t.pnl;const isOpen=pnlVal==null&&t.exit_reason==='open';return'<tr><td>'+esc(t.symbol)+'</td><td>'+esc(t.side||t.direction)+'</td><td>'+fmt(t.entry_price,{currency:1})+'</td><td>'+fmt(t.exit_price,{currency:1})+'</td><td class="'+(isOpen?'':(pnlVal>=0?'positive':'negative'))+'">'+(isOpen?'Open (qty '+fmt(t.quantity)+')':fmt(pnlVal,{currency:1}))+'</td></tr>';}).join(''):'<tr><td colspan="5" class="empty">No recent trades</td></tr>';
+
+      const acts=(activity&&activity.activity)||[];
+      document.getElementById('activityLog').innerHTML=acts.length?acts.map(a=>{const extra=a.type==='order'?(' '+esc(a.side||'')+' '+fmt(a.qty)+' @ '+esc(a.symbol||'')):(' '+esc(a.symbol||a.msg||'')+(a.reason?' - '+esc(a.reason):''));return'<div class="news-item"><span class="news-meta">'+esc(a.type)+'</span>'+extra+'</div>';}).join(''):'<div class="empty">No activity</div>';
+
+      document.getElementById('cfgMode').textContent=(config&&config.mode)?esc(config.mode):'--';
+      document.getElementById('cfgStrategy').textContent=(config&&config.strategy)?esc(config.strategy):'--';
+      document.getElementById('cfgData').textContent=(config&&config.data_provider)?esc(config.data_provider)+' '+(config.data_interval||'1D'):'--';
+      const capEl=document.getElementById('cfgCapital'); if(capEl) capEl.textContent=(config&&config.initial_cash)?'Capital (sizing): $'+Number(config.initial_cash).toLocaleString():'';
+
+      const qList=(quotes&&quotes.quotes)||[];
+      document.getElementById('quotesList').innerHTML=qList.length?qList.map(q=>'<div style="margin:4px 0">'+esc(q.symbol)+': $'+fmt(q.price)+' '+(q.change_pct!=null?'('+(q.change_pct>=0?'+':'')+fmt(q.change_pct)+'%)':'')+'</div>').join(''):'<span class="empty">No quotes</span>';
+
+      const newsItems=(news&&news.items)||[];
+      document.getElementById('newsList').innerHTML=newsItems.length?newsItems.map(n=>'<div class="news-item"><div class="news-title">'+esc((n.title||'').slice(0,100))+'</div><div class="news-meta">'+esc(n.source_name||'')+' • '+esc(String(n.published_at||'').slice(0,16))+'</div></div>').join(''):'<div class="empty">No news</div>';
+
+      const silver=predictions&&predictions.silver_daily;
+      const silverEl=document.getElementById('silverOutlook');
+      if(silverEl){
+        if(silver&&silver.price>0){
+          const dirClass=silver.direction==='bullish'?'positive':silver.direction==='bearish'?'negative':'';
+          silverEl.innerHTML='<div><strong>Price:</strong> $'+fmt(silver.price,{currency:1})+'</div><div><strong>Direction:</strong> <span class="'+dirClass+'">'+esc(silver.direction)+'</span></div><div><strong>Target (approx):</strong> $'+fmt(silver.target_approx,{currency:1})+'</div><div><strong>Support:</strong> $'+fmt(silver.support_approx,{currency:1})+' | <strong>Resistance:</strong> $'+fmt(silver.resistance_approx,{currency:1})+'</div><div><strong>5d Momentum:</strong> '+(silver.momentum_5d_pct>=0?'+':'')+fmt(silver.momentum_5d_pct)+'%</div><div style="font-size:0.8rem;color:var(--muted);margin-top:6px">'+esc(silver.note||'')+'</div>';
+        }else{
+          silverEl.innerHTML='<span class="empty">'+(predictions&&predictions.error?esc(predictions.error):'No silver data')+'</span>';
+        }
+      }
+      const predList=(predictions&&predictions.predictions)||[];
+      const predTable=document.getElementById('predictionsTable');
+      if(predTable){
+        predTable.innerHTML=predList.length?predList.map(p=>{
+          const dirCl=p.direction==='bullish'?'positive':p.direction==='bearish'?'negative':'';
+          return '<tr><td><strong>'+esc(p.symbol)+'</strong></td><td>$'+fmt(p.price)+'</td><td class="'+dirCl+'">'+esc(p.direction)+'</td><td>$'+fmt(p.target_approx)+'</td><td>$'+fmt(p.support_approx)+'</td><td>$'+fmt(p.resistance_approx)+'</td><td>'+(p.momentum_5d_pct>=0?'+':'')+fmt(p.momentum_5d_pct)+'%</td></tr>';
+        }).join(''):'<tr><td colspan="7" class="empty">No predictions</td></tr>';
+      }
+
+      const hist=(equityHist&&equityHist.history)||[];
+      if(hist.length) equityHistory=hist.map(h=>({t:(h.t||'').slice(0,19),v:Number(h.v)||0}));
+      if(eq>0&&equityHistory.length===0) equityHistory.push({t:new Date().toLocaleTimeString(),v:eq});
+      else if(eq>0&&equityHistory.length>0){ const last=equityHistory[equityHistory.length-1]; if(Math.abs((last.v)-eq)>0.01) equityHistory.push({t:new Date().toLocaleTimeString(),v:eq}); }
+      if(equityHistory.length>120) equityHistory=equityHistory.slice(-120);
+
+      const canvas=document.getElementById('equityChart');
+      if(canvas){ if(!chart){ chart=new Chart(canvas,{type:'line',data:{labels:equityHistory.map(h=>h.t),datasets:[{label:'Equity',data:equityHistory.map(h=>h.v),borderColor:'#00e5a0',backgroundColor:'rgba(0,229,160,0.08)',fill:true,tension:0.3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:false},x:{ticks:{maxTicksLimit:8}}}}}); } else { chart.data.labels=equityHistory.map(h=>h.t); chart.data.datasets[0].data=equityHistory.map(h=>h.v); chart.update('none'); } }
+
+      renderCategories(catRes);
+    }
+
+    (function(){
+      const card = document.getElementById('categoriesCard');
+      if(card){
+        card.addEventListener('click', async (e)=>{
+          const t = e.target;
+          if(t.classList.contains('cat-edit')){ catEditId = t.closest('tr').dataset.id; renderCategories(lastCatRes); }
+          if(t.classList.contains('cat-cancel')){ catEditId = null; renderCategories(lastCatRes); }
+          if(t.classList.contains('cat-del')){
+            const id = t.closest('tr').dataset.id;
+            if(!confirm('Delete this category?')) return;
+            const res = await fetch(BASE+'/api/categories/'+encodeURIComponent(id), { method: 'DELETE' });
+            const j = await res.json().catch(()=>({}));
+            if(!j.ok){ alert(j.error || 'Delete failed'); return; }
+            catEditId = null;
+            await reloadCategories();
+          }
+          if(t.classList.contains('cat-save')){
+            const tr = t.closest('tr');
+            const id = tr.dataset.id;
+            const name = tr.querySelector('.ce-name').value.trim();
+            if(!name){ alert('Name is required'); return; }
+            const desc = tr.querySelector('.ce-desc').value.trim();
+            const res = await fetch(BASE+'/api/categories/'+encodeURIComponent(id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, description: desc }) });
+            const j = await res.json().catch(()=>({}));
+            if(!j.ok){ alert(j.error || 'Update failed'); return; }
+            catEditId = null;
+            await reloadCategories();
+          }
+        });
+      }
+      const addBtn = document.getElementById('catAddBtn');
+      if(addBtn){
+        addBtn.addEventListener('click', async ()=>{
+          const name = document.getElementById('catNewName').value.trim();
+          if(!name) return;
+          const desc = document.getElementById('catNewDesc').value.trim();
+          const res = await fetch(BASE+'/api/categories', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, description: desc }) });
+          const j = await res.json().catch(()=>({}));
+          if(!j.ok){ alert(j.error || 'Could not add category'); return; }
+          document.getElementById('catNewName').value = '';
+          document.getElementById('catNewDesc').value = '';
+          await reloadCategories();
+        });
+      }
+    })();
+
+    document.getElementById('killBtn').addEventListener('click',()=>{ fetchApi('/kill_switch').then(k=>{ const h=k&&k.halted; fetch(BASE+(h?'/kill_switch/deactivate':'/kill_switch/activate'),{method:'POST'}).then(()=>refresh()); }); });
+    document.getElementById('refreshInterval').addEventListener('change',e=>{ clearInterval(refreshTimer); refreshTimer=setInterval(refresh,parseInt(e.target.value,10)*1000); });
+    connectSSE(); refresh(); refreshTimer=setInterval(refresh,5000);
+  </script>
+</body>
+</html>
